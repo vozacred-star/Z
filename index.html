@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>24H LEADER SCANNER</title>
+
+<style>
+body{
+    background:#0d1117;
+    color:#fff;
+    font-family:Arial,sans-serif;
+    margin:0;
+    padding:15px;
+}
+
+h1{
+    text-align:center;
+}
+
+#status{
+    text-align:center;
+    margin:10px 0;
+    color:#aaa;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+}
+
+th{
+    background:#161b22;
+    padding:8px;
+}
+
+td{
+    padding:6px;
+    border-bottom:1px solid #222;
+    text-align:center;
+}
+
+.top{
+    background:#13311d;
+}
+
+.green{
+    color:#00ff88;
+}
+
+.red{
+    color:#ff6666;
+}
+
+.leader{
+    font-size:18px;
+    text-align:center;
+    margin-bottom:10px;
+    color:#00ff88;
+}
+</style>
+</head>
+<body>
+
+<h1>🚀 24H % LEADER SCANNER</h1>
+
+<div class="leader" id="leader">
+Ожидание данных...
+</div>
+
+<div id="status">
+Загрузка...
+</div>
+
+<table>
+
+<thead>
+<tr>
+<th>#</th>
+<th>Пара</th>
+<th>24h %</th>
+<th>Speed</th>
+<th>Streak</th>
+<th>Score</th>
+</tr>
+</thead>
+
+<tbody id="tbody"></tbody>
+
+</table>
+
+<script>
+
+const coins = {};
+const previousTop = new Set();
+
+async function scan(){
+
+    try{
+
+        const res = await fetch(
+        "https://api.bybit.com/v5/market/tickers?category=linear"
+        );
+
+        const json = await res.json();
+
+        const now = Date.now();
+
+        for(const item of json.result.list){
+
+            const symbol = item.symbol;
+
+            if(!symbol.endsWith("USDT"))
+                continue;
+
+            const percent =
+            parseFloat(item.price24hPcnt || 0) * 100;
+
+            if(!coins[symbol]){
+
+                coins[symbol] = {
+
+                    current: percent,
+                    speed: 0,
+                    streak: 0,
+
+                    history:[]
+                };
+
+            }
+
+            const coin = coins[symbol];
+
+            coin.current = percent;
+
+            coin.history.push({
+
+                time: now,
+                value: percent
+
+            });
+
+            const fiveMinutes =
+            now - 300000;
+
+            coin.history =
+            coin.history.filter(
+            x => x.time >= fiveMinutes
+            );
+
+            if(coin.history.length > 1){
+
+                coin.speed =
+                coin.current -
+                coin.history[0].value;
+
+            }else{
+
+                coin.speed = 0;
+
+            }
+
+        }
+
+        calculateRanking();
+
+    }catch(e){
+
+        console.log(e);
+
+        document.getElementById("status")
+        .innerHTML =
+        "Ошибка API";
+
+    }
+
+}
+
+function calculateRanking(){
+
+    let arr = Object.entries(coins)
+    .map(([symbol,data])=>({
+
+        symbol,
+
+        percent:data.current || 0,
+
+        speed:data.speed || 0,
+
+        streak:data.streak || 0
+
+    }));
+
+    arr = arr.filter(
+    x => x.percent > 0
+    );
+
+    arr.sort(
+    (a,b)=>b.speed-a.speed
+    );
+
+    const top10 =
+    arr.slice(0,10);
+
+    const currentTop =
+    new Set();
+
+    top10.forEach(c=>{
+
+        currentTop.add(c.symbol);
+
+        if(previousTop.has(c.symbol)){
+
+            coins[c.symbol].streak++;
+
+        }else{
+
+            coins[c.symbol].streak = 1;
+
+        }
+
+    });
+
+    Object.keys(coins).forEach(symbol=>{
+
+        if(!currentTop.has(symbol)){
+
+            coins[symbol].streak = 0;
+
+        }
+
+    });
+
+    previousTop.clear();
+
+    currentTop.forEach(
+    s => previousTop.add(s)
+    );
+
+    arr.forEach(c=>{
+
+        const coin =
+        coins[c.symbol];
+
+        c.streak =
+        coin.streak;
+
+        c.score =
+        (c.speed * 20)
+        +
+        (c.streak * 2);
+
+    });
+
+    arr.sort(
+    (a,b)=>b.score-a.score
+    );
+
+    draw(arr.slice(0,50));
+
+}
+
+function draw(data){
+
+    let html = "";
+
+    data.forEach((c,i)=>{
+
+        html += `
+        <tr class="${i<5?'top':''}">
+            <td>${i+1}</td>
+
+            <td>${c.symbol}</td>
+
+            <td class="green">
+                ${c.percent.toFixed(2)}%
+            </td>
+
+            <td class="${
+                c.speed>=0
+                ?'green'
+                :'red'
+            }">
+                ${c.speed.toFixed(2)}
+            </td>
+
+            <td>
+                ${c.streak}
+            </td>
+
+            <td class="green">
+                ${c.score.toFixed(2)}
+            </td>
+
+        </tr>
+        `;
+
+    });
+
+    document.getElementById("tbody")
+    .innerHTML = html;
+
+    if(data.length){
+
+        document.getElementById("leader")
+        .innerHTML =
+        "🔥 LEADER NOW: " +
+        data[0].symbol +
+        " | Speed: " +
+        data[0].speed.toFixed(2) +
+        " | Score: " +
+        data[0].score.toFixed(2);
+
+    }
+
+    document.getElementById("status")
+    .innerHTML =
+    "Обновлено: " +
+    new Date().toLocaleTimeString();
+
+}
+
+scan();
+
+setInterval(scan,5000);
+
+</script>
+
+</body>
+</html>
